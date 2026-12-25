@@ -1,8 +1,8 @@
 ---
 name: depfloy
-description: Operate servers and applications through a connected Depfloy MCP server — deploying a project and following it to the end, working out why a deployment failed, rolling back, and changing environment variables. Use whenever the user asks to deploy, redeploy, roll back, read deploy or application logs, edit env vars, or check the state of a Depfloy server or project.
+description: Operate servers and applications through a connected Depfloy MCP server — deploying a project and following it to the end, working out why a deployment failed, rolling back, changing environment variables, and working out why queued jobs are late or failing. Use whenever the user asks to deploy, redeploy, roll back, read deploy or application logs, edit env vars, look at queues, workers or failed jobs, or check the state of a Depfloy server or project.
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 
 # Depfloy
@@ -101,6 +101,24 @@ These values are live credentials — database passwords, API keys, signing secr
 the lines the user asked about. Do not print the file into the reply, and do not include secret
 values in a summary.
 
+## Recipe: work out why jobs are late or failing
+
+1. `list_queues(project_id)` → the state now. `state: disabled` means Queues is off and there is no data;
+   `manager.state` other than `reporting` means the numbers may be old, so say that before anything else.
+2. Read the shape:
+   - **`pending` grows, `worker` says nothing works the queue** → no pool and no background job takes it.
+   - **a pool is `crashing`** → its workers exit right after they start: usually a connection the app does
+     not have, or an error at boot. `read_project_logs` has the reason.
+   - **`limited_by: memory`** → the server has no free memory for another worker. A higher maximum
+     changes nothing; a larger server or fewer processes elsewhere does.
+   - **`limited_by: max`** → the pool's own maximum holds it.
+   - **a warning on the pool** → a background job takes jobs from the same queue.
+3. `get_queue_metrics(project_id, range)` → when it began, which job class got slower or more frequent, and
+   each scaling decision with its reason.
+4. `list_failed_jobs(project_id)` → group by `job` and `exception`; open one with `job_id` for its message.
+5. `retry_failed_jobs` only once the cause is fixed and live. A retried job does its work again, so name the
+   class and the count, and ask whether running it twice is safe.
+
 ## Stop and ask
 
 Ask when the action does something a routine `git push` would not, or when it reaches past the
@@ -120,6 +138,8 @@ needs no confirmation.
 - `update_env` — a wrong file breaks the next deploy, and the file is credentials
 - `run_project_command` — shell access on the server, as the deploy user
 - `run_backup`, `restart_background_job` — real work on a real machine
+- `retry_failed_jobs` — the jobs do their work again: emails, charges, webhooks
+- `manage_queue_pool` — starts or stops the workers of a live queue
 
 **`deploy` depends on the project.** Read `auto_deploy` from `list_projects`:
 
